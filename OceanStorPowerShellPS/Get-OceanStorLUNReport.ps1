@@ -11,7 +11,8 @@ Function Get-OceanStorLUNReport {
 	[PARAMETER(Mandatory=$False,Position= 7,HelpMessage = "SkipTotals - Do not include total capacity bottom line in report",ParameterSetName='Default')][switch]$SkipTotals,
 	[PARAMETER(Mandatory=$False,Position= 8,HelpMessage = "SkipStoragePool - Do not include Pool ID column in report",ParameterSetName='Default')][switch]$SkipStoragePool,
 	[PARAMETER(Mandatory=$False,Position= 9,HelpMessage = "SkipHTML - Do not launch browser with HTML report",ParameterSetName='Default')][switch]$SkipHTML,
-    [PARAMETER(Mandatory=$False,Position=10,HelpMessage = "Silent - if set then function will not show error messages",ParameterSetName='Default')][bool]$Silent=$true	
+    [PARAMETER(Mandatory=$False,Position=10,HelpMessage = "Silent - if set then function will not show error messages",ParameterSetName='Default')][bool]$Silent=$true,
+	[PARAMETER(Mandatory=$False,Position=11,HelpMessage = "ExcludeSnapshots - include LUNs only, skip snapshots",ParameterSetName='Default')][switch]$ExcludeSnapshots
   )
 
   # Storage Size output formatting
@@ -52,18 +53,24 @@ Function Get-OceanStorLUNReport {
 
   Fix-OceanStorConnection
   
-  $LUNs = Get-OceanStorLUN -OceanStor "$OceanStor" -Port "$Port" -Username "$Username" -Password "$Password" -Scope $Scope -AddCustomProps -Silent $true | where {[int]$_.ID -ge $StartLunID} | sort [int]ID
+  $LUNs = Get-OceanStorLUN -OceanStor "$OceanStor" -Port "$Port" -Username "$Username" -Password "$Password" -Scope $Scope -AddCustomProps -Silent $true | where {[int]$_.ID -ge $StartLunID} | Sort {[int]$_.ID}
   if (-not $LUNs) {
     if (-not $Silent) {
 	  write-host "Get-OceanStorLUNReport: No LUN(s) found" -foreground "Red"
 	}
   }`
   else {
-    $Hosts = Get-OceanStorHost -OceanStor "$OceanStor" -Port "$Port" -Username "$Username" -Password "$Password"  -Scope $Scope -Silent $true | sort [int]ID
+    $Hosts = Get-OceanStorHost -OceanStor "$OceanStor" -Port "$Port" -Username "$Username" -Password "$Password"  -Scope $Scope -Silent $true | Sort {[int]$_.ID}
     if ((-not $Hosts) -and (-not $Silent)) {
 	  write-host "Get-OceanStorLUNReport: No Host(s) found" -foreground "Yellow"
 	}
     
+	$Snapshots = Get-OceanStorSnapshot -OceanStor "$OceanStor" -Port "$Port" -Username "$Username" -Password "$Password"  -Scope $Scope -Silent $true | Sort {[int]$_.ID}
+	
+	if ($Snapshots -and $ExcludeSnapshots) {
+	  $LUNs = $LUNs | where {$Snapshots.id -notcontains $_.id}
+	}
+	
     $TmpReport = @()
     $ProcessedLUN = 0
     foreach ($LUN in $LUNs) {
@@ -91,11 +98,13 @@ Function Get-OceanStorLUNReport {
     }
     # end $TmpReport creation
 
+    
+
     if ($SkipStoragePool) {
-	  $Report = $TmpReport | Select ID,Name,@{N='Subscribed Capacity';E={Get-StorageSize($_.CapacityGB)}},@{N='Health';E={$_.HealthStatusHR}},@{N='Status';E={$_.RunningStatusHR}},@{N='Running Status Type';E={$_.AllocTypeHR}},WWN,@{N='Mapped';E={$_.MappedHostsList}},IsClone,@{N='Used Capacity';E={Get-StorageSize($_.AllocCapacityGB)}} | sort [int]ID
+	  $Report = $TmpReport | Select ID,Name,@{N='Subscribed Capacity';E={Get-StorageSize($_.CapacityGB)}},@{N='Health';E={$_.HealthStatusHR}},@{N='Status';E={$_.RunningStatusHR}},@{N='Running Status Type';E={$_.AllocTypeHR}},WWN,@{N='Mapped';E={$_.MappedHostsList}},IsClone,@{N='Used Capacity';E={Get-StorageSize($_.AllocCapacityGB)}}  | Sort {[int]$_.ID}
 	}`
 	else {
-	  $Report = $TmpReport | Select ID,Name,@{N='Pool ID';E={$_.PARENTID}},@{N='Subscribed Capacity';E={Get-StorageSize($_.CapacityGB)}},@{N='Health';E={$_.HealthStatusHR}},@{N='Status';E={$_.RunningStatusHR}},@{N='Running Status Type';E={$_.AllocTypeHR}},WWN,@{N='Mapped';E={$_.MappedHostsList}},IsClone,@{N='Used Capacity';E={Get-StorageSize($_.AllocCapacityGB)}} | sort [int]ID
+	  $Report = $TmpReport | Select ID,Name,@{N='Pool ID';E={$_.PARENTID}},@{N='Subscribed Capacity';E={Get-StorageSize($_.CapacityGB)}},@{N='Health';E={$_.HealthStatusHR}},@{N='Status';E={$_.RunningStatusHR}},@{N='Running Status Type';E={$_.AllocTypeHR}},WWN,@{N='Mapped';E={$_.MappedHostsList}},IsClone,@{N='Used Capacity';E={Get-StorageSize($_.AllocCapacityGB)}} | Sort {[int]$_.ID}
     }
 
     if (-not $SkipTotals) {
